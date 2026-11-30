@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from tkinter import ttk
 
 from backend.bfs import EXAMPLE, GOAL, neighbors, solve as solve_bfs
+from backend.dfs import solve as solve_dfs
 
 BACKGROUND = "#f7f4f6"
 PANEL = "#ffffff"
@@ -17,7 +18,7 @@ BLUSH = "#f8e6f0"
 DETAIL_BG = "#f5efe7"
 DETAIL_TEXT = "#594637"
 TRACE_PAGE = 100
-SOLVERS = {"BFS": solve_bfs}
+SOLVERS = {"BFS": solve_bfs, "DFS": solve_dfs}
 TRACE_COLUMNS = ("#", "Trạng thái", "Độ sâu", "Frontier", "Nút mới")
 
 
@@ -30,7 +31,7 @@ class PuzzleApp:
         self.timer = None
         self.pool = ThreadPoolExecutor(max_workers=1)
 
-        root.title("8 Puzzle · BFS")
+        root.title("8 Puzzle · BFS / DFS")
         root.geometry("1080x760")
         root.minsize(900, 740)
         root.configure(bg=BACKGROUND)
@@ -262,7 +263,7 @@ class PuzzleApp:
         self.draw_board(board)
         self.step_label.configure(text="Chưa giải")
         self.direction_label.configure(text="Chọn thuật toán để xem nước đi.")
-        self.status.configure(text="Nhập hai trạng thái rồi chọn BFS.")
+        self.status.configure(text="Nhập hai trạng thái rồi chọn BFS hoặc DFS.")
         for label in self.metrics.values():
             label.configure(text="—")
         self.trace_title.configure(text="Vết tìm kiếm")
