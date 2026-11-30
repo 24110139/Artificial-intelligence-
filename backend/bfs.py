@@ -12,6 +12,7 @@ class SearchResult:
     path: list[tuple[Board, str]]
     trace: list[tuple[Board, int, int, int]]
     milliseconds: float
+    trace_costs: list[int] | None = None
 
 
 def build_path(board, parents):

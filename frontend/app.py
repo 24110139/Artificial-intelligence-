@@ -1,10 +1,12 @@
 import random
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
+from itertools import accumulate
 from tkinter import ttk
 
 from backend.bfs import EXAMPLE, GOAL, neighbors, solve as solve_bfs
 from backend.dfs import solve as solve_dfs
+from backend.ucs import MOVE_COST, solve as solve_ucs
 
 BACKGROUND = "#f7f4f6"
 PANEL = "#ffffff"
@@ -18,20 +20,21 @@ BLUSH = "#f8e6f0"
 DETAIL_BG = "#f5efe7"
 DETAIL_TEXT = "#594637"
 TRACE_PAGE = 100
-SOLVERS = {"BFS": solve_bfs, "DFS": solve_dfs}
-TRACE_COLUMNS = ("#", "Trạng thái", "Độ sâu", "Frontier", "Nút mới")
+SOLVERS = {"BFS": solve_bfs, "DFS": solve_dfs, "UCS": solve_ucs}
+TRACE_COLUMNS = ("#", "Trạng thái", "Độ sâu", "Frontier", "Nút mới", "Chi phí")
 
 
 class PuzzleApp:
     def __init__(self, root):
         self.root = root
         self.result = None
+        self.path_costs = []
         self.step = 0
         self.page = 0
         self.timer = None
         self.pool = ThreadPoolExecutor(max_workers=1)
 
-        root.title("8 Puzzle · BFS / DFS")
+        root.title("8 Puzzle · BFS / DFS / UCS")
         root.geometry("1080x760")
         root.minsize(900, 740)
         root.configure(bg=BACKGROUND)
@@ -112,6 +115,8 @@ class PuzzleApp:
         self.direction_label = self.label(details, "", 10, DETAIL_TEXT, DETAIL_BG,
                                           wraplength=114, justify="left")
         self.direction_label.pack(anchor="w", pady=(3, 0))
+        self.cost_label = self.label(details, "", 9, DETAIL_TEXT, DETAIL_BG, justify="left")
+        self.cost_label.pack(anchor="w", pady=(3, 0))
         transport = tk.Frame(player, bg=PANEL)
         transport.pack(pady=(7, 0))
         self.playback = [
@@ -135,7 +140,7 @@ class PuzzleApp:
         metrics = tk.Frame(trace, bg=PANEL)
         metrics.pack(fill="x", pady=(8, 4))
         self.metrics = {}
-        for column, caption in enumerate(("Số bước", "Nút đã xét", "Thời gian")):
+        for column, caption in enumerate(("Số bước", "Nút đã xét", "Thời gian", "Chi phí UCS")):
             metrics.columnconfigure(column, weight=1, uniform="metrics")
             card = tk.Frame(metrics, bg=BLUSH, padx=7, pady=6)
             card.grid(row=0, column=column, sticky="nsew", padx=(0, 4))
@@ -161,9 +166,9 @@ class PuzzleApp:
 
         table = tk.Frame(trace, bg=PANEL)
         table.pack(fill="both", expand=True)
-        self.tree = ttk.Treeview(table, columns=TRACE_COLUMNS, show="headings", displaycolumns=TRACE_COLUMNS, height=4)
+        self.tree = ttk.Treeview(table, columns=TRACE_COLUMNS, show="headings", height=4)
         self.tree.tag_configure("alternate", background="#f7f1f5")
-        for name, width in zip(TRACE_COLUMNS, (34, 150, 56, 62, 65)):
+        for name, width in zip(TRACE_COLUMNS, (34, 150, 56, 62, 65, 59)):
             self.tree.heading(name, text=name)
             self.tree.column(name, width=width, minwidth=min(width, 85), anchor="center",
                              stretch=False)
@@ -257,16 +262,19 @@ class PuzzleApp:
     def clear_result(self, board):
         self.stop()
         self.result = None
+        self.path_costs = []
         self.step = 0
         self.position.set(0)
         self.timeline.state(["disabled"])
         self.draw_board(board)
         self.step_label.configure(text="Chưa giải")
         self.direction_label.configure(text="Chọn thuật toán để xem nước đi.")
-        self.status.configure(text="Nhập hai trạng thái rồi chọn BFS hoặc DFS.")
+        self.cost_label.configure(text="")
+        self.status.configure(text="Nhập hai trạng thái rồi chọn BFS, DFS hoặc UCS.")
         for label in self.metrics.values():
             label.configure(text="—")
         self.trace_title.configure(text="Vết tìm kiếm")
+        self.tree.configure(displaycolumns=TRACE_COLUMNS[:-1])
         self.fit_trace_columns()
         for button in self.playback:
             button.configure(state="disabled")
@@ -298,6 +306,9 @@ class PuzzleApp:
         for control in self.input_controls:
             control.configure(state="disabled")
         self.trace_title.configure(text=f"Vết tìm kiếm {algorithm}")
+        if algorithm == "UCS":
+            self.tree.configure(displaycolumns=TRACE_COLUMNS)
+            self.fit_trace_columns()
         self.status.configure(text=f"Đang tìm lời giải bằng {algorithm}…")
         future = self.pool.submit(SOLVERS[algorithm], start, goal)
         self.root.after(30, self.read_result, future, algorithm)
@@ -319,9 +330,15 @@ class PuzzleApp:
             self.status.configure(text="Vô nghiệm vì hai trạng thái có tính chẵn lẻ khác nhau.")
             return
 
+        costs = self.result.trace_costs
+        if costs:
+            self.path_costs = list(accumulate(
+                (MOVE_COST[move] for _, move in self.result.path[1:]), initial=0
+            ))
         self.metrics["Số bước"].configure(text=f"{len(self.result.path) - 1:,}")
         self.metrics["Nút đã xét"].configure(text=f"{len(self.result.trace):,}")
         self.metrics["Thời gian"].configure(text=f"{self.result.milliseconds:.1f} ms")
+        self.metrics["Chi phí UCS"].configure(text=costs[-1] if costs else "—")
         self.status.configure(text=f"{algorithm} đã tìm thấy lời giải.")
         last = len(self.result.path) - 1
         self.timeline.configure(to=max(1, last))
@@ -337,6 +354,7 @@ class PuzzleApp:
 
     def show_trace(self, page):
         rows = self.result.trace if self.result else []
+        costs = self.result.trace_costs if self.result else None
         pages = max(1, (len(rows) + TRACE_PAGE - 1) // TRACE_PAGE)
         self.page = max(0, min(page, pages - 1))
         self.tree.delete(*self.tree.get_children())
@@ -346,7 +364,8 @@ class PuzzleApp:
         ):
             self.tree.insert("", "end", tags=("alternate",) if index % 2 == 0 else (),
                              values=(index, " ".join(map(str, board)),
-                                               depth, frontier, added))
+                                               depth, frontier, added,
+                                               costs[index - 1] if costs is not None else ""))
         self.tree.yview_moveto(0)
         self.page_label.configure(text=f"{self.page + 1} / {pages}" if rows else "—")
         self.prev_page.configure(state="normal" if self.page > 0 else "disabled")
@@ -368,6 +387,12 @@ class PuzzleApp:
         else:
             movement = "Trạng thái ban đầu" if last else "Đã ở trạng thái đích"
         self.direction_label.configure(text=movement)
+        cost_text = ""
+        if self.path_costs:
+            cost_text = f"Tích lũy: {self.path_costs[self.step]}"
+            if self.step:
+                cost_text = f"Nước này: +{MOVE_COST[direction]}\n{cost_text}"
+        self.cost_label.configure(text=cost_text)
         available = (self.step > 0, self.step > 0, last > 0,
                      self.step < last, self.step < last)
         for button, enabled in zip(self.playback, available):
